@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Yunanca Metin Okuyucu</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --card2:#273549; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; --accent2:#22c55e; --warn:#f59e0b; --border:#334155; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:rgba(56,189,248,0.25); }
+  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); padding-bottom:220px; }
+  header { position:sticky; top:0; z-index:20; background:rgba(15,23,42,0.96); border-bottom:1px solid var(--border); padding:12px 14px; }
+  header h1 { margin:0 0 4px 0; font-size:17px; color:var(--accent); display:flex; justify-content:space-between; align-items:center; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--card2); color:var(--accent2); border:1px solid var(--border); }
+  .wrap { padding:12px 14px; max-width:820px; margin:0 auto; }
+  textarea { width:100%; min-height:105px; border-radius:12px; border:1px solid var(--border); background:var(--card); color:var(--text); padding:10px 12px; font-size:15px; line-height:1.5; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  button { border:none; border-radius:10px; padding:9px 13px; font-size:13px; font-weight:600; cursor:pointer; background:var(--accent); color:#06202c; }
+  button.sec { background:var(--card2); color:var(--text); border:1px solid var(--border); }
+  #prog { margin-top:8px; font-size:12px; color:var(--warn); min-height:18px; }
+  .reader { margin-top:10px; background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; line-height:2.4; font-size:19px; }
+  .w-wrap { display:inline-flex; flex-direction:column; align-items:center; vertical-align:bottom; margin:0 2px; }
+  .gloss { font-size:10px; line-height:1.1; color:var(--accent2); min-height:12px; max-width:98px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:none; }
+  body.show-gloss .gloss { display:block; }
+  .word { padding:1px 4px; border-radius:6px; cursor:pointer; border-bottom:1px dashed rgba(56,189,248,0.45); }
+  .word.active { background:rgba(56,189,248,0.25); border-bottom-color:var(--accent); }
+  .sheet { position:fixed; left:0; right:0; bottom:0; z-index:30; background:#131e31; border-top:2px solid var(--accent); border-radius:18px 18px 0 0; padding:14px 16px 20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; font-size:13px; }
+  .box { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 10px; }
+  .lbl { font-size:11px; color:var(--muted); margin-bottom:2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>Yunanca Metin Okuyucu</span><span class="pill" id="cnt">Sözlük: 0</span></h1>
+  <div style="font-size:12px;color:var(--muted);">Metni yapıştır; bilinmeyen kelimeler otomatik internetten çekilip sözlüğe kaydedilir.</div>
+</header>
+<div class="wrap">
+  <textarea id="txt">Η κυβέρνηση ανακοίνωσε σήμερα νέα μέτρα για την οικονομία και την ανάπτυξη. Πολλοί πολίτες ανησυχούν για τις τιμές, ενώ οι ειδικοί βλέπουν θετικά σημάδια για το μέλλον.</textarea>
+  <div class="btns">
+    <button onclick="runAll()">Metni Hazırla &amp; İnternetten Çek</button>
+    <button class="sec" onclick="document.body.classList.toggle('show-gloss')">Üstte Anlam Aç/Kapa</button>
+    <button class="sec" onclick="localStorage.removeItem('gr_dict_v2');updCnt();render();">Sözlüğü Sıfırla</button>
+  </div>
+  <div id="prog"></div>
+  <div id="reader" class="reader"></div>
+</div>
+<div class="sheet">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <strong id="sWord" style="font-size:21px;color:var(--accent);">Kelime seç</strong>
+    <span id="sPos" class="pill">Tür</span>
+  </div>
+  <div class="grid">
+    <div class="box"><div class="lbl">Türkçe Anlam</div><div id="sTr">Bir kelimeye dokun</div></div>
+    <div class="box"><div class="lbl">Fiil Kökü / Yalın Biçim</div><div id="sRoot">-</div></div>
+  </div>
+</div>
+<script>
+const BASE = {
+  "κυβερνηση":{tr:"hükümet",root:"κυβέρνηση",pos:"İsim"},
+  "ανακοινωσε":{tr:"duyurdu, açıkladı",root:"ανακοινώνω",pos:"Fiil"},
+  "ανακοινωνω":{tr:"duyurmak, açıklamak",root:"ανακοινώνω",pos:"Fiil"},
+  "σημερα":{tr:"bugün",root:"σήμερα",pos:"Zarf"},
+  "νεα":{tr:"yeni / haberler",root:"νέος / νέο",pos:"Sıfat/İsim"},
+  "μετρα":{tr:"önlemler, tedbirler",root:"μέτρο",pos:"İsim"},
+  "οικονομια":{tr:"ekonomi",root:"οικονομία",pos:"İsim"},
+  "αναπτυξη":{tr:"gelişme, büyüme",root:"ανάπτυξη / αναπτύσσω",pos:"İsim/Fiil"},
+  "πολλοι":{tr:"birçok, pek çok",root:"πολύς",pos:"Sıfat"},
+  "πολιτες":{tr:"vatandaşlar",root:"πολίτης",pos:"İsim"},
+  "ανησυχουν":{tr:"endişeleniyorlar",root:"ανησυχώ",pos:"Fiil"},
+  "ανησυχω":{tr:"endişelenmek",root:"ανησυχώ",pos:"Fiil"},
+  "τιμες":{tr:"fiyatlar",root:"τιμή",pos:"İsim"},
+  "ειδικοι":{tr:"uzmanlar",root:"ειδικός",pos:"Sıfat/İsim"},
+  "βλεπουν":{tr:"görüyorlar",root:"βλέπω",pos:"Fiil"},
+  "βλεπω":{tr:"görmek",root:"βλέπω",pos:"Fiil"},
+  "θετικα":{tr:"olumlu",root:"θετικός",pos:"Sıfat"},
+  "σημαδια":{tr:"işaretler, belirtiler",root:"σημάδι",pos:"İsim"},
+  "μελλον":{tr:"gelecek",root:"μέλλον",pos:"İsim"}
+};
+const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const getAuto = () => JSON.parse(localStorage.getItem("gr_dict_v2")||"{}");
+const setAuto = d => { localStorage.setItem("gr_dict_v2",JSON.stringify(d)); updCnt(); };
+const updCnt = () => { const a=Object.keys(getAuto()).length; document.getElementById("cnt").textContent=`Sözlük: ${Object.keys(BASE).length+a} (+${a})`; };
+const known = w => getAuto()[norm(w)] || BASE[norm(w)] || null;
+
+async function fetchWord(w){
+  const k = norm(w);
+  if (known(w)) return known(w);
+  let tr = "", root = w, pos = "İnternet";
+  try {
+    const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(w)}&langpair=el|tr`);
+    const j = await r.json();
+    if (j?.responseData?.translatedText && j.responseData.translatedText.toUpperCase() !== w.toUpperCase()) tr = j.responseData.translatedText;
+  } catch(e){}
+  try {
+    const r2 = await fetch(`https://en.wiktionary.org/api/rest_v1/page/summary/${encodeURIComponent(w)}`);
+    if (r2.ok) {
+      const j2 = await r2.json();
+      const ex = j2.extract || "";
+      if (/verb/i.test(ex)) pos = "Fiil";
+      else if (/noun/i.test(ex)) pos = "İsim";
+      else if (/adjective/i.test(ex)) pos = "Sıfat";
+      const m = ex.match(/(?:1st person singular present active indicative|present active indicative of|lemma of|form of)\s+([α-ωάέήίόύώϊϋΐΰ]+)/i);
+      if (m && m[1]) root = m[1];
+      if (!tr && ex) tr = ex.slice(0,85);
+    }
+  } catch(e){}
+  const entry = { tr: tr || "Çeviri bulunamadı", root, pos };
+  const d = getAuto(); d[k] = entry; setAuto(d);
+  return entry;
+}
+
+async function runAll(){
+  render();
+  const prog = document.getElementById("prog");
+  const seen = new Set(), list = [];
+  for (const tok of document.getElementById("txt").value.split(/(\s+)/)) {
+    const m = tok.match(/^[^\p{L}]*([\p{L}]+)[^\p{L}]*$/u);
+    if (m && norm(m[1]).length >= 2 && !known(m[1]) && !seen.has(norm(m[1]))) { seen.add(norm(m[1])); list.push(m[1]); }
+  }
+  if (!list.length) { prog.textContent = "Tüm kelimeler hazır."; return; }
+  for (let i=0; i<list.length; i++) {
+    prog.textContent = `Çekiliyor (${i+1}/${list.length}): ${list[i]}`;
+    await fetchWord(list[i]);
+    render();
+  }
+  prog.textContent = `Tamamlandı: ${list.length} yeni kelime eklendi.`;
+}
+
+function render(){
+  const reader = document.getElementById("reader");
+  reader.innerHTML = "";
+  for (const tok of document.getElementById("txt").value.split(/(\s+)/)) {
+    if (/^\s+$/.test(tok)) { reader.appendChild(document.createTextNode(tok)); continue; }
+    const m = tok.match(/^([^\p{L}]*)([\p{L}]+)([^\p{L}]*)$/u);
+    if (!m) { reader.appendChild(document.createTextNode(tok)); continue; }
+    const [, lead, w, trail] = m;
+    if (lead) reader.appendChild(document.createTextNode(lead));
+    const info = known(w);
+    const wrap = document.createElement("span"); wrap.className = "w-wrap";
+    const gl = document.createElement("span"); gl.className = "gloss"; gl.textContent = info ? info.tr.split(",")[0] : "...";
+    const sp = document.createElement("span"); sp.className = "word"; sp.textContent = w;
+    sp.onclick = async () => {
+      document.querySelectorAll(".word.active").forEach(x=>x.classList.remove("active"));
+      sp.classList.add("active");
+      document.getElementById("sWord").textContent = w;
+      const cur = known(w) || await fetchWord(w);
+      document.getElementById("sTr").textContent = cur.tr;
+      document.getElementById("sRoot").textContent = cur.root;
+      document.getElementById("sPos").textContent = cur.pos;
+      gl.textContent = cur.tr.split(",")[0];
+    };
+    wrap.appendChild(gl); wrap.appendChild(sp); reader.appendChild(wrap);
+    if (trail) reader.appendChild(document.createTextNode(trail));
+  }
+}
+updCnt(); runAll();
+</script>
+</body>
+</html>
